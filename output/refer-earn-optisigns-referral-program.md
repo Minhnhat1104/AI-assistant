@@ -8,6 +8,8 @@ updated_at: "2026-11-25T17:16:45Z"
 
 # Refer & Earn: OptiSigns Referral Program
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/53293393593491-Refer-Earn-OptiSigns-Referral-Program
+
 - [Eligibility and Rewards](#Eligibility)
 - [How to Invite Someone](#Invite)
 - [Tracking Credit with the Refer & Earn Page](#TrackingCredit)

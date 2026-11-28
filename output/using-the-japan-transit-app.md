@@ -9,6 +9,8 @@ labels: ["apps", "digital-signage", "japan-transit", "japan", "transit"]
 
 # Using the Japan Transit App
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/55640830295187-Using-the-Japan-Transit-App
+
 ### In this article, we'll set up the Japan Transit app so live Toei train or bus departures display on your OptiSigns screens.
 
 - [What You'll Need](#WhatYoullNeed)

@@ -8,6 +8,8 @@ updated_at: "2026-11-25T17:47:47Z"
 
 # Device Management and Mass Provisioning
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/53497007807251-Device-Management-and-Mass-Provisioning
+
 - [What You'll Need](#WhatYouNeed)
 - [Devices Tab](#DevicesTab)
   - [Individual Device Management](#IndividualDevice)

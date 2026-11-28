@@ -8,6 +8,8 @@ updated_at: "2026-11-25T16:53:06Z"
 
 # Handle OAuth Authentication using API Gateway Pre-request Configuration
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/39080869746067-Handle-OAuth-Authentication-using-API-Gateway-Pre-request-Configuration
+
 ### In this article, we will explain how to set up a Pre-request to retrieve an OAuth 2.0 access token for connecting to an API using an API Gateway.
 
 OptiSigns API Gateway allows for OAuth authentication via Pre-request. This gives users the capability to consume API that requires OAuth authentication or similar.

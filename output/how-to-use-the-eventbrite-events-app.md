@@ -9,6 +9,8 @@ labels: ["apps", "digital-signage", "eventbrite", "events", "tickets"]
 
 # How to Use the Eventbrite Events App
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/56498391179667-How-to-Use-the-Eventbrite-Events-App
+
 ### In this article, we'll show how to display your upcoming Eventbrite events on your digital signs with OptiSigns.
 
 - [What You'll Need](#WhatYoullNeed)

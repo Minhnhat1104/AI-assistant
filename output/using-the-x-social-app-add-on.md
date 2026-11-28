@@ -9,6 +9,8 @@ labels: ["apps", "digital-signage", "x-social", "twitter", "x", "social-media", 
 
 # Using the X Social App / Add-On
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/55709616003219-Using-the-X-Social-App-Add-On
+
 ### In this article, we'll set up the X Social app so a live wall of posts from an X profile or hashtag displays on your OptiSigns screens.
 
 - [What You'll Need](#WhatYoullNeed)

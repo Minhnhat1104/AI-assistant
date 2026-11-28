@@ -8,6 +8,8 @@ updated_at: "2026-11-25T17:03:23Z"
 
 # How to Display a Snowflake Dashboard with OptiSigns
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/53028011485715-How-to-Display-a-Snowflake-Dashboard-with-OptiSigns
+
 - [What You'll Need](#WhatYouNeed)
 - [Creating a Snowflake App](#CreateanApp)
 - [Deploying a Snowflake App](#Deploying)

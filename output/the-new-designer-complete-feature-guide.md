@@ -9,6 +9,8 @@ labels: ["designer", "designer-3", "canvas", "design", "new-designer"]
 
 # The New Designer: Complete Feature Guide
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/57645638683411-The-New-Designer-Complete-Feature-Guide
+
 ### In this article, we'll walk through every feature of the New Designer, OptiSigns' new design editor.
 
 - [Opening the New Designer](#OpeningTheNewDesigner)

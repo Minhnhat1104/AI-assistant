@@ -9,6 +9,8 @@ labels: ["weather", "apps", "digital-signage", "air-quality", "aqi", "air-qualit
 
 # How to Use the Air Quality Index App
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/56498363329683-How-to-Use-the-Air-Quality-Index-App
+
 ### In this article, we'll show how to display live air quality readings and forecasts on your digital signs with OptiSigns.
 
 - [What You'll Need](#WhatYoullNeed)

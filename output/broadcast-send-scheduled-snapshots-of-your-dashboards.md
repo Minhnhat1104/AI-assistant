@@ -9,6 +9,8 @@ labels: ["digital-signage", "broadcast", "snapshot", "dashboard", "reporting"]
 
 # Broadcast: Send Scheduled Snapshots of Your Dashboards
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/55416185869331-Broadcast-Send-Scheduled-Snapshots-of-Your-Dashboards
+
 ### In this article, we'll set up a Broadcast that captures a snapshot of your dashboards on a schedule and delivers it by email, to Microsoft Teams, to a webhook, or as a PDF.
 
 - [What You'll Need](#WhatYoullNeed)

@@ -8,6 +8,8 @@ updated_at: "2026-11-25T17:11:15Z"
 
 # How to Use OptiSigns with Microsoft Teams Rooms
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/36911639377683-How-to-Use-OptiSigns-with-Microsoft-Teams-Rooms
+
 ### In this article, we will explain how to set up OptiSigns for use with Microsoft Teams Rooms’ new Digital Signage option.
 
 - [What You'll Need](#Prerequisites)

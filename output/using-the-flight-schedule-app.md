@@ -9,6 +9,8 @@ labels: ["apps", "digital-signage", "flight-schedule", "airport", "flights"]
 
 # Using the Flight Schedule App
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/55669121864979-Using-the-Flight-Schedule-App
+
 ### In this article, we'll set up the Flight Schedule app so live departures or arrivals for your airport display on your OptiSigns screens.
 
 - [What You'll Need](#WhatYoullNeed)

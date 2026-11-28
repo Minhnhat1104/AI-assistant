@@ -213,7 +213,8 @@ def render_article(article: dict) -> str:
     frontmatter.append("---")
 
     body = html_to_markdown(article.get("body") or "")
-    return "\n".join(frontmatter) + f"\n\n# {title}\n\n{body}"
+    url_line = f"Article URL: {url}\n\n" if url else ""
+    return "\n".join(frontmatter) + f"\n\n# {title}\n\n{url_line}{body}"
 
 
 def _get_with_retry(

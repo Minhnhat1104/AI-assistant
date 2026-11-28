@@ -9,6 +9,8 @@ labels: ["designer", "datasource", "digital-signage", "webhook", "inbound-webhoo
 
 # Inbound Webhook DataSources in Designer
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/55719322614803-Inbound-Webhook-DataSources-in-Designer
+
 ### In this article, we'll create an Inbound Webhook DataSource in Designer, send data to it from your own app or automation, and show that data on your screens.
 
 - [How It Works and What You'll Need](#HowItWorks)

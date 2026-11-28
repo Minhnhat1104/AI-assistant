@@ -9,6 +9,8 @@ labels: ["service-principal", "digital-signage", "integration", "sharepoint-news
 
 # Connect SharePoint News to OptiSigns Digital Signage
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/55450681344915-Connect-SharePoint-News-to-OptiSigns-Digital-Signage
+
 ### In this article, we'll connect a Microsoft SharePoint site so its news posts display on your OptiSigns screens.
 
 - [What you'll need](#WhatYoullNeed)

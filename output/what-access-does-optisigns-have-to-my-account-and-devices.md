@@ -8,6 +8,8 @@ updated_at: "2026-11-25T17:17:42Z"
 
 # What Access Does OptiSigns Have to My Account and Devices?
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/53216900345875-What-Access-Does-OptiSigns-Have-to-My-Account-and-Devices
+
 - [The Basics](#Basics)
 - [Why our Team Might Access Your Account](#Why)
 - [How our Remote Device Support Works](#RemoteDeviceSupport)

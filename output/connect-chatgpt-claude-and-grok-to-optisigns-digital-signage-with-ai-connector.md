@@ -9,6 +9,8 @@ labels: ["integrations", "claude", "automation", "ai-connector", "mcp", "chatgpt
 
 # Connect ChatGPT, Claude and Grok to OptiSigns Digital Signage with AI Connector
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/56987330525587-Connect-ChatGPT-Claude-and-Grok-to-OptiSigns-Digital-Signage-with-AI-Connector
+
 ### In this article, we'll turn on the OptiSigns AI Connector, add it to your AI assistant, and show what you can ask it to do.
 
 - [What You'll Need](#WhatYoullNeed)

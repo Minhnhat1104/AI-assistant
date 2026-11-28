@@ -9,6 +9,8 @@ labels: ["microsoft-teams", "digital-signage", "integration", "broadcast", "webh
 
 # How to Get a Microsoft Teams Webhook URL for OptiSigns Broadcast
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/55416186918163-How-to-Get-a-Microsoft-Teams-Webhook-URL-for-OptiSigns-Broadcast
+
 ### In this article, we'll create a Microsoft Teams Workflows webhook URL and paste it into an OptiSigns Broadcast, so your scheduled snapshots post straight into a Teams channel.
 
 - [What You'll Need](#WhatYoullNeed)

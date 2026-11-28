@@ -9,6 +9,8 @@ labels: ["invoice", "billing", "vat", "purchase-order", "vendor", "tax-exempt", 
 
 # Billing: Purchase Orders, Invoices and Tax Exemption
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/57730354923923-Billing-Purchase-Orders-Invoices-and-Tax-Exemption
+
 ### In this article, we'll show you how to get a quote and pay by purchase order or invoice, where to find our W-9 and vendor details, how sales tax and VAT are charged, and how to apply for tax exemption.
 
 - [Get a Quote and Pay by Purchase Order](#GetAQuoteAndPayByPurchaseOrder)

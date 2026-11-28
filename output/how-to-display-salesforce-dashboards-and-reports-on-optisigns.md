@@ -9,6 +9,8 @@ labels: ["digital-signage", "integration", "dashboards", "salesforce"]
 
 # How to Display Salesforce Dashboards and Reports on OptiSigns
 
+Article URL: https://support.optisigns.com/hc/en-us/articles/55895814798739-How-to-Display-Salesforce-Dashboards-and-Reports-on-OptiSigns
+
 ### In this article, we'll connect your Salesforce organization so its dashboards and reports display on your OptiSigns screens.
 
 - [What You'll Need](#WhatYoullNeed)
