@@ -14,7 +14,7 @@ build/
 # Secrets / environment variables
 .env
 .env.*
-!.env.example
+!.env.sample
 
 # IDE & OS files
 .vscode/
