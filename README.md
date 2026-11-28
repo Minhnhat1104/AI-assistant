@@ -1,40 +1,47 @@
-# OptiSigns Support Scraper & Vector Store Loader
+# OptiBot Mini-Clone (KB Scraper, Vector Store Loader & Daily Sync)
 
-Python pipeline that scrapes [support.optisigns.com](https://support.optisigns.com) into clean Markdown and uploads articles via the OpenAI Vector Store API for OptiBot.
-
-## Features
-
-- **Scraper (`scraper.py`):** Fetches published articles via the Zendesk Help Center API (`--limit 0` for all 396 articles), strips nav/ad noise, preserves headings/links/code blocks, and writes `output/<slug>.md` with YAML frontmatter and `Article URL:`.
-- **Uploader (`uploader.py`):** Creates or reuses an OpenAI Vector Store via API, uploads Markdown files in batches with `static` chunking, and logs embedded file and chunk counts.
+Automated pipeline that scrapes [support.optisigns.com](https://support.optisigns.com) into normalized Markdown, syncs only new/updated articles to an OpenAI Vector Store via API, and runs daily via Docker.
 
 ## Setup (Bash)
 
 ```bash
-cp .env.sample .env   # Fill in OPENAI_API_KEY
+cp .env.sample .env   # Set OPENAI_API_KEY (OPENAI_VECTOR_STORE_ID is optional)
 uv sync
 ```
 
-## Usage
+## Run Locally & with Docker
 
 ```bash
-# 1. Scrape articles to ./output/ (default: 50, or 0 for all)
+# Full pipeline: scrape all articles + delta sync to Vector Store
+uv run main.py
+
+# Or run each step individually
 uv run scraper.py --limit 0
-
-# 2. Upload Markdown articles to OpenAI Vector Store via API
 uv run uploader.py
+
+# Docker (runs once and exits 0; accepts API_KEY or OPENAI_API_KEY)
+docker build -t optibot-sync .
+docker run --rm -e API_KEY="$OPENAI_API_KEY" optibot-sync main.py
 ```
 
-Sample upload log:
+## Chunking & Delta Sync Strategy
+
+- **Chunking:** Whole `.md` articles (1 file = 1 article) are uploaded via API with `static` chunking (`max_chunk_size_tokens = 600`, `chunk_overlap_tokens = 120`, 20% overlap). 600 tokens fits 1–2 complete Help Center steps for tighter retrieval than OpenAI's `auto` (`800 / 400`), while `tiktoken` logs embedded chunk counts.
+- **Stateless Delta Sync:** Each Vector Store file stores `{"filename", "sha256"}` in its OpenAI `attributes`. On every run, `main.py` re-scrapes, hashes each article, and uploads only `added` or `updated` files (replacing the old file ID), skipping unchanged ones — no external database needed.
+
+Sample daily sync log:
 ```text
-Created Vector Store: vs_6b0a68a1c1788191b7df82537c5e9bbc (OptiSigns Support KB)
-Embedded summary: files=396/396 (failed=0), chunks=1492, tokens=673,664, strategy=static(600/120)
+Scraped 396 articles to /app/output
+Found existing Vector Store: vs_6b0a68a1c1788191b7df82537c5e9bbc (OptiSigns Support KB)
+Delta summary: added=0, updated=0, skipped=396
+Embedded summary: uploaded_files=0, uploaded_chunks=0, total_files=396, total_chunks=1492, strategy=static(600/120)
 ```
 
-## Chunking Strategy
+## Daily Job Deployment & Logs
 
-- **Upload unit:** Whole normalized `.md` articles (1 file = 1 article) so OpenAI handles server-side chunking/embedding and daily delta sync stays file-level.
-- **Strategy:** `static` chunking with `max_chunk_size_tokens = 600` and `chunk_overlap_tokens = 120` (20% overlap).
-- **Why:** OptiSigns articles are step-by-step guides; 600 tokens keeps 1–2 complete steps per chunk for tighter retrieval precision than OpenAI's `auto` default (`800 / 400`), while 20% overlap preserves continuity without doubling storage and lets `uploader.py` accurately log chunk counts via `tiktoken`.
+Scheduled daily at `02:00 UTC` via GitHub Actions (`.github/workflows/daily-sync.yml`), which builds the `Dockerfile`, runs `docker run --rm ... optibot-sync main.py`, and archives `sync.log` as a run artifact:
+
+- **Daily Job Logs & Artifacts:** https://github.com/Minhnhat1104/AI-assistant/actions/workflows/daily-sync.yml
 
 ## Assistant Sanity Check
 

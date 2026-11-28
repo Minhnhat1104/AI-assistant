@@ -1,7 +1,8 @@
 import argparse
+import hashlib
 import math
 import os
-from contextlib import ExitStack
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import tiktoken
@@ -12,7 +13,14 @@ DEFAULT_INPUT_DIR = Path("output")
 DEFAULT_STORE_NAME = "OptiSigns Support KB"
 DEFAULT_MAX_CHUNK_TOKENS = 600
 DEFAULT_OVERLAP_TOKENS = 120
-BATCH_SIZE = 100
+MAX_WORKERS = 8
+
+
+def get_api_key() -> str:
+    api_key = os.getenv("OPENAI_API_KEY") or os.getenv("API_KEY")
+    if not api_key:
+        raise ValueError("Missing OPENAI_API_KEY (or API_KEY) in environment / .env")
+    return api_key
 
 
 def build_chunking_strategy(max_tokens: int, overlap_tokens: int) -> dict:
@@ -23,6 +31,10 @@ def build_chunking_strategy(max_tokens: int, overlap_tokens: int) -> dict:
             "chunk_overlap_tokens": overlap_tokens,
         },
     }
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def count_tokens_and_chunks(
@@ -37,8 +49,7 @@ def count_tokens_and_chunks(
     if tokens <= max_tokens:
         return tokens, 1
     step = max(1, max_tokens - overlap_tokens)
-    chunks = math.ceil((tokens - max_tokens) / step) + 1
-    return tokens, chunks
+    return tokens, math.ceil((tokens - max_tokens) / step) + 1
 
 
 def get_or_create_vector_store(
@@ -49,19 +60,72 @@ def get_or_create_vector_store(
 ) -> str:
     if store_id:
         store = client.vector_stores.retrieve(store_id)
-        print(f"Using existing Vector Store: {store.id} ({store.name})")
+        print(f"Using Vector Store: {store.id} ({store.name})", flush=True)
         return store.id
+
+    for store in client.vector_stores.list(limit=100):
+        if store.name == store_name:
+            print(f"Found existing Vector Store: {store.id} ({store.name})", flush=True)
+            return store.id
 
     store = client.vector_stores.create(
         name=store_name,
         chunking_strategy=chunking_strategy,
     )
-    print(f"Created Vector Store: {store.id} ({store.name})")
-    print(f"Save to .env -> OPENAI_VECTOR_STORE_ID={store.id}")
+    print(f"Created Vector Store: {store.id} ({store.name})", flush=True)
     return store.id
 
 
-def upload_directory(
+def load_remote_index(client: OpenAI, vector_store_id: str) -> dict[str, dict]:
+    vs_files = list(client.vector_stores.files.list(vector_store_id=vector_store_id, limit=100))
+
+    # Fallback lookup only if older files don't have filename stored in attributes yet
+    id_to_name: dict[str, str] = {}
+    if any(not (f.attributes or {}).get("filename") for f in vs_files):
+        id_to_name = {f.id: f.filename for f in client.files.list(purpose="assistants")}
+
+    index: dict[str, dict] = {}
+    for item in vs_files:
+        if item.status != "completed":
+            continue
+        attrs = item.attributes or {}
+        filename = str(attrs.get("filename") or id_to_name.get(item.id, ""))
+        if filename:
+            index[filename] = {
+                "file_id": item.id,
+                "sha256": str(attrs.get("sha256") or ""),
+            }
+    return index
+
+
+def _upload_file(
+    client: OpenAI,
+    vector_store_id: str,
+    path: Path,
+    content_hash: str,
+    chunking_strategy: dict,
+) -> str:
+    with path.open("rb") as stream:
+        vs_file = client.vector_stores.files.upload_and_poll(
+            vector_store_id=vector_store_id,
+            file=stream,
+            attributes={"filename": path.name, "sha256": content_hash},
+            chunking_strategy=chunking_strategy,
+        )
+    if vs_file.status != "completed":
+        raise RuntimeError(f"Upload failed for {path.name}: status={vs_file.status}")
+    return vs_file.id
+
+
+def _delete_old_file(client: OpenAI, vector_store_id: str, file_id: str) -> None:
+    client.vector_stores.files.delete(vector_store_id=vector_store_id, file_id=file_id)
+    try:
+        client.files.delete(file_id)
+    except Exception:
+        pass
+
+
+def sync_directory(
     client: OpenAI,
     vector_store_id: str,
     input_dir: Path,
@@ -73,60 +137,96 @@ def upload_directory(
         raise FileNotFoundError(f"No .md files found in {input_dir.resolve()}")
 
     encoding = tiktoken.get_encoding("cl100k_base")
-    chunking_strategy = build_chunking_strategy(max_chunk_tokens, chunk_overlap_tokens)
+    strategy = build_chunking_strategy(max_chunk_tokens, chunk_overlap_tokens)
+    remote = load_remote_index(client, vector_store_id)
 
-    total_tokens = 0
+    to_add: list[tuple[Path, str, int]] = []
+    to_update: list[tuple[Path, str, str, int]] = []
+    to_backfill: list[tuple[str, str, str]] = []
+    skipped = 0
     total_chunks = 0
+
     for path in files:
-        tokens, chunks = count_tokens_and_chunks(
-            path.read_text(encoding="utf-8"),
-            encoding,
-            max_chunk_tokens,
-            chunk_overlap_tokens,
-        )
-        total_tokens += tokens
+        text = path.read_text(encoding="utf-8")
+        content_hash = sha256_text(text)
+        _, chunks = count_tokens_and_chunks(text, encoding, max_chunk_tokens, chunk_overlap_tokens)
         total_chunks += chunks
 
-    completed = 0
-    failed = 0
-    for start in range(0, len(files), BATCH_SIZE):
-        batch_paths = files[start : start + BATCH_SIZE]
-        with ExitStack() as stack:
-            streams = [stack.enter_context(p.open("rb")) for p in batch_paths]
-            batch = client.vector_stores.file_batches.upload_and_poll(
-                vector_store_id=vector_store_id,
-                files=streams,
-                chunking_strategy=chunking_strategy,
-                max_concurrency=10,
-            )
-        completed += batch.file_counts.completed
-        failed += batch.file_counts.failed
-        print(
-            f"Batch {start // BATCH_SIZE + 1}: "
-            f"completed={batch.file_counts.completed}, failed={batch.file_counts.failed}",
-            flush=True,
-        )
+        existing = remote.get(path.name)
+        if not existing:
+            to_add.append((path, content_hash, chunks))
+        elif not existing["sha256"]:
+            # Already uploaded earlier without hash metadata -> tag once, skip re-upload
+            to_backfill.append((existing["file_id"], path.name, content_hash))
+            skipped += 1
+        elif existing["sha256"] == content_hash:
+            skipped += 1
+        else:
+            to_update.append((path, content_hash, existing["file_id"], chunks))
 
+    if to_backfill:
+        print(f"Tagging {len(to_backfill)} existing files with content hashes...", flush=True)
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+            list(
+                pool.map(
+                    lambda item: client.vector_stores.files.update(
+                        file_id=item[0],
+                        vector_store_id=vector_store_id,
+                        attributes={"filename": item[1], "sha256": item[2]},
+                    ),
+                    to_backfill,
+                )
+            )
+
+    uploaded_chunks = 0
+    if to_add:
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+            list(
+                pool.map(
+                    lambda item: _upload_file(client, vector_store_id, item[0], item[1], strategy),
+                    to_add,
+                )
+            )
+        uploaded_chunks += sum(chunks for _, _, chunks in to_add)
+
+    if to_update:
+        def _replace(item: tuple[Path, str, str, int]) -> None:
+            path, content_hash, old_file_id, _ = item
+            _upload_file(client, vector_store_id, path, content_hash, strategy)
+            _delete_old_file(client, vector_store_id, old_file_id)
+
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+            list(pool.map(_replace, to_update))
+        uploaded_chunks += sum(chunks for _, _, _, chunks in to_update)
+
+    stats = {
+        "vector_store_id": vector_store_id,
+        "added": len(to_add),
+        "updated": len(to_update),
+        "skipped": skipped,
+        "uploaded_chunks": uploaded_chunks,
+        "total_files": len(files),
+        "total_chunks": total_chunks,
+    }
     print(
-        f"Embedded summary: files={completed}/{len(files)} "
-        f"(failed={failed}), chunks={total_chunks}, tokens={total_tokens:,}, "
+        f"Delta summary: added={stats['added']}, updated={stats['updated']}, "
+        f"skipped={stats['skipped']}",
+        flush=True,
+    )
+    print(
+        f"Embedded summary: uploaded_files={stats['added'] + stats['updated']}, "
+        f"uploaded_chunks={stats['uploaded_chunks']}, "
+        f"total_files={stats['total_files']}, total_chunks={stats['total_chunks']}, "
         f"strategy=static({max_chunk_tokens}/{chunk_overlap_tokens})",
         flush=True,
     )
-    return {
-        "vector_store_id": vector_store_id,
-        "files_total": len(files),
-        "files_completed": completed,
-        "files_failed": failed,
-        "total_tokens": total_tokens,
-        "total_chunks": total_chunks,
-    }
+    return stats
 
 
 def main() -> None:
     load_dotenv()
 
-    parser = argparse.ArgumentParser(description="Upload Markdown docs to an OpenAI Vector Store.")
+    parser = argparse.ArgumentParser(description="Sync Markdown docs to an OpenAI Vector Store.")
     parser.add_argument("--input-dir", type=Path, default=DEFAULT_INPUT_DIR)
     parser.add_argument("--store-id", default=os.getenv("OPENAI_VECTOR_STORE_ID") or None)
     parser.add_argument("--store-name", default=DEFAULT_STORE_NAME)
@@ -134,14 +234,10 @@ def main() -> None:
     parser.add_argument("--chunk-overlap-tokens", type=int, default=DEFAULT_OVERLAP_TOKENS)
     args = parser.parse_args()
 
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        raise ValueError("Missing OPENAI_API_KEY in .env")
-
-    client = OpenAI(api_key=api_key)
+    client = OpenAI(api_key=get_api_key())
     strategy = build_chunking_strategy(args.max_chunk_tokens, args.chunk_overlap_tokens)
     store_id = get_or_create_vector_store(client, args.store_id, args.store_name, strategy)
-    upload_directory(
+    sync_directory(
         client=client,
         vector_store_id=store_id,
         input_dir=args.input_dir,
