@@ -9,16 +9,8 @@ Python script to ingest articles from [support.optisigns.com](https://support.op
 - Preserves ATX headings (`#`, `##`, `###`), relative/anchor links, tables, images, and fenced code blocks (` ``` `).
 - Saves each article to `output/<slug>.md` with YAML metadata frontmatter (`id`, `title`, `url`, `section_id`, `updated_at`, `labels`).
 
-## Setup
+## Setup (Bash)
 
-### Windows (PowerShell)
-```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
-
-### macOS / Linux
 ```bash
 python3 -m venv venv
 source venv/bin/activate
