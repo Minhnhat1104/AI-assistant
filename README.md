@@ -35,3 +35,11 @@ Embedded summary: files=396/396 (failed=0), chunks=1492, tokens=673,664, strateg
 - **Upload unit:** Whole normalized `.md` articles (1 file = 1 article) so OpenAI handles server-side chunking/embedding and daily delta sync stays file-level.
 - **Strategy:** `static` chunking with `max_chunk_size_tokens = 600` and `chunk_overlap_tokens = 120` (20% overlap).
 - **Why:** OptiSigns articles are step-by-step guides; 600 tokens keeps 1–2 complete steps per chunk for tighter retrieval precision than OpenAI's `auto` default (`800 / 400`), while 20% overlap preserves continuity without doubling storage and lets `uploader.py` accurately log chunk counts via `tiktoken`.
+
+## Assistant Sanity Check
+
+Tested in OpenAI Playground (`gpt-6-luna` + File Search on Vector Store `vs_6b0a68a1c1788191b7df82537c5e9bbc`, Web Search off):
+
+![OptiBot answering "How do I add a YouTube video?" with Article URL citation](docs/optibot-sanity-check.png)
+
+![File search connected to OptiSigns Support KB Vector Store](docs/optibot-vector-store.png)
