@@ -1,105 +1,86 @@
-"""Scrape OptiSigns Help Center articles via Zendesk API and convert to clean Markdown."""
-
-from __future__ import annotations
-
 import argparse
+import json
 import re
 import time
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup, Comment, Tag
 from markdownify import MarkdownConverter
 
-BASE_API_URL = "https://support.optisigns.com/api/v2/help_center/{locale}/articles.json"
+API_URL = "https://support.optisigns.com/api/v2/help_center/{locale}/articles.json"
 DEFAULT_OUTPUT_DIR = Path("output")
 DEFAULT_LIMIT = 50
 DEFAULT_LOCALE = "en-us"
-USER_AGENT = "OptiSigns-KB-Scraper/1.0 (+https://support.optisigns.com)"
+REQUEST_TIMEOUT = 30
+USER_AGENT = "optisigns-kb-scraper/1.0"
 
-# Tags that represent navigation, chrome, ads, scripts, or non-content clutter.
-UNWANTED_TAGS = {
-    "script",
-    "style",
-    "noscript",
-    "nav",
-    "header",
-    "footer",
-    "aside",
-    "form",
-    "button",
-    "input",
-    "select",
-    "textarea",
-    "svg",
+STRIP_TAGS = {
+    "script", "style", "noscript", "nav", "header", "footer",
+    "aside", "form", "button", "input", "select", "textarea", "svg",
 }
-
-# Class/ID substrings typically associated with navigation, ads, or boilerplate widgets.
-UNWANTED_PATTERN = re.compile(
-    r"(^|[-_])(nav|navbar|sidebar|breadcrumb|breadcrumbs|ad|ads|advert|banner|"
-    r"promo|cookie|consent|social|share|comments?|votes?|article-votes|"
+NOISE_ROLES = {"navigation", "banner", "complementary", "contentinfo"}
+NOISE_ATTR_RE = re.compile(
+    r"(^|[-_])(nav|navbar|sidebar|breadcrumbs?|ads?|advert|banner|promo|"
+    r"cookie|consent|social|share|comments?|votes?|article-votes|"
     r"article-footer|recently-viewed|related-articles-sidebar)($|[-_])",
     re.IGNORECASE,
 )
 
-# Language classes from Zendesk/WYSIWYG editors that are placeholders rather than real languages.
-GENERIC_CODE_LANGS = {"auto", "none", "plaintext", "text", "plain", "nohighlight"}
+CODE_LANG_RE = re.compile(r"^(?:language|lang)-([a-zA-Z0-9_+-]+)$")
+GENERIC_LANGS = {"auto", "none", "plaintext", "text", "plain", "nohighlight"}
+FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 
 
-class CleanMarkdownConverter(MarkdownConverter):
-    """Custom Markdown converter preserving headings, relative links, and fenced code blocks."""
+def _extract_code_lang(*tags: Tag | None) -> str:
+    for tag in tags:
+        if not tag:
+            continue
+        for cls in tag.get("class") or ():
+            match = CODE_LANG_RE.match(cls)
+            if match:
+                lang = match.group(1).lower()
+                if lang not in GENERIC_LANGS:
+                    return lang
+                break
+    return ""
 
+
+class ArticleConverter(MarkdownConverter):
     def convert_pre(self, el: Tag, text: str, parent_tags: set[str]) -> str:
-        code_tag = el.find("code")
-        raw_code = code_tag.get_text() if code_tag else el.get_text()
-        raw_code = raw_code.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
-
-        if not raw_code.strip():
+        code_el = el.find("code")
+        code = code_el.get_text() if code_el else el.get_text()
+        code = code.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+        if not code.strip():
             return ""
 
-        lang = ""
-        for target in (code_tag, el):
-            if target and target.get("class"):
-                for cls in target.get("class", []):
-                    match = re.match(r"^(?:language|lang)-([a-zA-Z0-9_+-]+)$", cls)
-                    if match:
-                        candidate = match.group(1).lower()
-                        if candidate not in GENERIC_CODE_LANGS:
-                            lang = candidate
-                        break
-            if lang:
-                break
-
-        # Choose a fence longer than any backtick run inside the code block.
+        lang = _extract_code_lang(code_el, el)
         fence = "```"
-        while fence in raw_code:
+        while fence in code:
             fence += "`"
-
-        return f"\n\n{fence}{lang}\n{raw_code}\n{fence}\n\n"
+        return f"\n\n{fence}{lang}\n{code}\n{fence}\n\n"
 
     def convert_a(self, el: Tag, text: str, parent_tags: set[str]) -> str:
         href = (el.get("href") or "").strip()
-        label = " ".join(text.split()).strip()
-
+        label = " ".join(text.split())
         if not href:
             return label
         if not label:
-            # Skip empty anchor targets like <a name="Section"></a>
             return ""
 
         title = (el.get("title") or "").strip()
         if title:
-            escaped_title = title.replace('"', '\\"')
-            return f'[{label}]({href} "{escaped_title}")'
+            escaped = title.replace('"', '\\"')
+            return f'[{label}]({href} "{escaped}")'
         return f"[{label}]({href})"
 
     def convert_img(self, el: Tag, text: str, parent_tags: set[str]) -> str:
         src = (el.get("src") or "").strip()
         if not src:
             return ""
-        alt = " ".join((el.get("alt") or "").split()).strip()
+        alt = " ".join((el.get("alt") or "").split())
         return f"![{alt}]({src})"
 
     def convert_iframe(self, el: Tag, text: str, parent_tags: set[str]) -> str:
@@ -110,274 +91,199 @@ class CleanMarkdownConverter(MarkdownConverter):
         return f"\n\n[{title}]({src})\n\n"
 
 
-def clean_html(html: str) -> str:
-    """Remove nav/ads/scripts and normalize messy WYSIWYG HTML before conversion."""
+def strip_html_noise(html: str) -> str:
     soup = BeautifulSoup(html, "html.parser")
 
-    # Remove HTML comments
     for comment in soup.find_all(string=lambda s: isinstance(s, Comment)):
         comment.extract()
 
-    # Remove unwanted semantic/script/ad tags
-    for tag in soup.find_all(UNWANTED_TAGS):
+    for tag in soup.find_all(STRIP_TAGS):
         tag.decompose()
 
-    # Remove elements whose class or id indicates nav/ads/boilerplate
     for tag in list(soup.find_all(True)):
-        if tag.attrs is None:
+        if not tag.attrs:
             continue
-        classes = " ".join(tag.get("class", []))
-        tag_id = str(tag.get("id", ""))
-        role = str(tag.get("role", "")).lower()
-        if (
-            role in {"navigation", "banner", "complementary", "contentinfo"}
-            or UNWANTED_PATTERN.search(classes)
-            or UNWANTED_PATTERN.search(tag_id)
-        ):
+        classes = " ".join(tag.get("class") or ())
+        tag_id = str(tag.get("id") or "")
+        role = str(tag.get("role") or "").lower()
+        if role in NOISE_ROLES or NOISE_ATTR_RE.search(classes) or NOISE_ATTR_RE.search(tag_id):
             tag.decompose()
 
-    # Unwrap styling-only <span> and <font> tags to keep headings and links clean
     for tag in soup.find_all(["span", "font"]):
         tag.unwrap()
 
-    # Remove empty anchor bookmarks (<a name="..."></a>) and empty paragraphs
-    for a_tag in soup.find_all("a"):
-        if not a_tag.get("href") and not a_tag.get_text(strip=True):
-            a_tag.decompose()
+    for link in soup.find_all("a"):
+        if not link.get("href") and not link.get_text(strip=True):
+            link.decompose()
 
-    for p_tag in soup.find_all("p"):
-        if not p_tag.get_text(strip=True) and not p_tag.find(["img", "iframe", "video", "hr"]):
-            p_tag.decompose()
+    for para in soup.find_all("p"):
+        if not para.get_text(strip=True) and not para.find(["img", "iframe", "video", "hr"]):
+            para.decompose()
 
     return str(soup)
 
 
-def normalize_markdown(md: str) -> str:
-    """Clean whitespace and blank lines while preserving fenced code blocks verbatim."""
-    md = md.replace("\r\n", "\n").replace("\r", "\n").replace("\u00a0", " ")
-
-    lines = md.split("\n")
-    result: list[str] = []
-    in_code_block = False
-    fence_marker = ""
-
-    for line in lines:
-        stripped = line.lstrip()
-        if not in_code_block:
-            fence_match = re.match(r"^(`{3,}|~{3,})", stripped)
-            if fence_match:
-                in_code_block = True
-                fence_marker = fence_match.group(1)[0] * len(fence_match.group(1))
-                result.append(line.rstrip())
-                continue
-
-            cleaned = line.rstrip()
-            # Ensure ATX headings have clean spacing and no stray bold wrapping
-            heading_match = re.match(r"^(#{1,6})\s+(.*)$", cleaned)
-            if heading_match:
-                hashes, heading_text = heading_match.groups()
-                heading_text = heading_text.strip()
-                if heading_text:
-                    result.append(f"{hashes} {heading_text}")
-                continue
-
-            result.append(cleaned)
-        else:
-            result.append(line)
-            if stripped.startswith(fence_marker) and stripped.strip(fence_marker[0]).strip() == "":
-                in_code_block = False
-                fence_marker = ""
-
-    # Collapse runs of 3+ blank lines outside code blocks into a single blank line
-    collapsed: list[str] = []
+def tidy_markdown(text: str) -> str:
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\u00a0", " ")
+    lines = []
+    fence = ""
     blank_count = 0
-    in_code_block = False
-    fence_marker = ""
 
-    for line in result:
+    for line in text.split("\n"):
         stripped = line.lstrip()
-        if not in_code_block:
-            fence_match = re.match(r"^(`{3,}|~{3,})", stripped)
-            if fence_match:
-                in_code_block = True
-                fence_marker = fence_match.group(1)[0] * len(fence_match.group(1))
-                blank_count = 0
-                collapsed.append(line)
+
+        if fence:
+            lines.append(line)
+            if stripped.startswith(fence) and not stripped.strip(fence[0]).strip():
+                fence = ""
+            continue
+
+        fence_match = FENCE_RE.match(stripped)
+        if fence_match:
+            fence = fence_match.group(1)
+            blank_count = 0
+            lines.append(line.rstrip())
+            continue
+
+        cleaned = line.rstrip()
+        heading_match = HEADING_RE.match(cleaned)
+        if heading_match:
+            hashes, heading = heading_match.groups()
+            heading = heading.strip()
+            if not heading:
                 continue
+            cleaned = f"{hashes} {heading}"
 
-            if line == "":
-                blank_count += 1
-                if blank_count <= 1:
-                    collapsed.append(line)
-            else:
-                blank_count = 0
-                collapsed.append(line)
+        if cleaned == "":
+            blank_count += 1
+            if blank_count > 1:
+                continue
         else:
-            collapsed.append(line)
-            if stripped.startswith(fence_marker) and stripped.strip(fence_marker[0]).strip() == "":
-                in_code_block = False
-                fence_marker = ""
+            blank_count = 0
 
-    return "\n".join(collapsed).strip() + "\n"
+        lines.append(cleaned)
+
+    return "\n".join(lines).strip() + "\n"
 
 
 def html_to_markdown(html: str) -> str:
-    """Convert article HTML body to clean, normalized Markdown."""
-    cleaned_html = clean_html(html)
-    converter = CleanMarkdownConverter(
+    converter = ArticleConverter(
         heading_style="ATX",
         bullets="-",
         strong_em_symbol="*",
         escape_asterisks=False,
         escape_underscores=False,
     )
-    raw_md = converter.convert(cleaned_html)
-    return normalize_markdown(raw_md)
+    raw_md = converter.convert(strip_html_noise(html))
+    return tidy_markdown(raw_md)
 
 
-def make_slug(article: dict[str, Any]) -> str:
-    """Generate a clean filesystem-safe slug from the article URL or title."""
-    html_url = article.get("html_url") or ""
-    path_part = urlparse(html_url).path.rstrip("/").split("/")[-1]
+def build_slug(article: dict) -> str:
+    path_tail = urlparse(article.get("html_url") or "").path.rstrip("/").split("/")[-1]
+    # Zendesk article URLs look like "<id>-Article-Title-Here"
+    source = re.sub(r"^\d+-", "", path_tail) if path_tail else ""
+    if not source or source.isdigit():
+        source = article.get("title") or str(article.get("id", "article"))
 
-    # Zendesk URLs look like: 57730354923923-Billing-Purchase-Orders-Invoices
-    slug_source = re.sub(r"^\d+-", "", path_part) if path_part else ""
-    if not slug_source or slug_source.isdigit():
-        slug_source = article.get("title") or str(article.get("id", "article"))
-
-    slug = slug_source.lower()
-    slug = re.sub(r"[^a-z0-9]+", "-", slug).strip("-")
-    slug = re.sub(r"-{2,}", "-", slug)
+    slug = re.sub(r"[^a-z0-9]+", "-", source.lower()).strip("-")
     return slug[:100] or f"article-{article.get('id', 'unknown')}"
 
 
-def yaml_escape(value: str) -> str:
-    """Escape a scalar string for safe single-line double-quoted YAML."""
-    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
-    return f'"{escaped}"'
+def _yaml_str(value: str) -> str:
+    return json.dumps(value.replace("\n", " "), ensure_ascii=False)
 
 
-def format_article_markdown(article: dict[str, Any]) -> str:
-    """Build final Markdown document with YAML frontmatter, H1 title, and cleaned body."""
+def render_article(article: dict) -> str:
     title = (article.get("title") or "Untitled").strip()
-    article_id = article.get("id", "")
-    html_url = (article.get("html_url") or "").strip()
+    url = (article.get("html_url") or "").strip()
     updated_at = (article.get("updated_at") or "").strip()
-    section_id = article.get("section_id", "")
     labels = article.get("label_names") or []
 
-    frontmatter_lines = [
+    frontmatter = [
         "---",
-        f"id: {article_id}",
-        f"title: {yaml_escape(title)}",
-        f"url: {yaml_escape(html_url)}",
-        f"section_id: {section_id}",
-        f"updated_at: {yaml_escape(updated_at)}",
+        f"id: {article.get('id', '')}",
+        f"title: {_yaml_str(title)}",
+        f"url: {_yaml_str(url)}",
+        f"section_id: {article.get('section_id', '')}",
+        f"updated_at: {_yaml_str(updated_at)}",
     ]
     if labels:
-        formatted_labels = ", ".join(yaml_escape(str(label)) for label in labels)
-        frontmatter_lines.append(f"labels: [{formatted_labels}]")
-    frontmatter_lines.append("---")
+        formatted = ", ".join(_yaml_str(str(label)) for label in labels)
+        frontmatter.append(f"labels: [{formatted}]")
+    frontmatter.append("---")
 
-    body_md = html_to_markdown(article.get("body") or "")
-    frontmatter = "\n".join(frontmatter_lines)
-    return f"{frontmatter}\n\n# {title}\n\n{body_md}"
+    body = html_to_markdown(article.get("body") or "")
+    return "\n".join(frontmatter) + f"\n\n# {title}\n\n{body}"
 
 
-def fetch_articles(
-    limit: int = DEFAULT_LIMIT,
-    locale: str = DEFAULT_LOCALE,
-    per_page: int = 100,
-    timeout: int = 30,
-) -> list[dict[str, Any]]:
-    """Fetch published, non-empty articles from the OptiSigns Zendesk Help Center API."""
-    session = requests.Session()
-    session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json"})
+def _get_with_retry(
+    session: requests.Session,
+    url: str,
+    params: dict | None,
+    retries: int = 3,
+) -> requests.Response:
+    for attempt in range(retries):
+        response = session.get(url, params=params, timeout=REQUEST_TIMEOUT)
+        if response.status_code == 429 and attempt < retries - 1:
+            time.sleep(int(response.headers.get("Retry-After", "5")))
+            continue
+        response.raise_for_status()
+        return response
+    raise RuntimeError(f"Failed to fetch {url}")
 
-    url: str | None = BASE_API_URL.format(locale=locale)
-    params: dict[str, Any] | None = {"per_page": min(per_page, 100)}
-    articles: list[dict[str, Any]] = []
 
-    while url:
-        for attempt in range(3):
-            response = session.get(url, params=params, timeout=timeout)
-            if response.status_code == 429:
-                retry_after = int(response.headers.get("Retry-After", "5"))
-                time.sleep(retry_after)
-                continue
-            response.raise_for_status()
-            break
+def fetch_articles(limit: int = DEFAULT_LIMIT, locale: str = DEFAULT_LOCALE) -> list[dict]:
+    url = API_URL.format(locale=locale)
+    params = {"per_page": 100}
+    articles = []
 
-        payload = response.json()
-        page_articles = payload.get("articles", [])
+    with requests.Session() as session:
+        session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json"})
 
-        for article in page_articles:
-            if article.get("draft"):
-                continue
-            if not (article.get("body") or "").strip():
-                continue
-            articles.append(article)
-            if limit > 0 and len(articles) >= limit:
-                return articles
+        while url:
+            payload = _get_with_retry(session, url, params).json()
+            for article in payload.get("articles", []):
+                if article.get("draft") or not (article.get("body") or "").strip():
+                    continue
+                articles.append(article)
+                if limit > 0 and len(articles) >= limit:
+                    return articles
 
-        url = payload.get("next_page")
-        params = None  # next_page already includes query params
+            url = payload.get("next_page")
+            params = None  # next_page already includes pagination query params
 
     return articles
 
 
-def save_articles(articles: list[dict[str, Any]], output_dir: Path) -> list[Path]:
-    """Convert and save each article as `<slug>.md` in output_dir."""
+def write_articles(articles: list[dict], output_dir: Path) -> list[Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
-    saved_paths: list[Path] = []
-    used_slugs: set[str] = set()
+    written = []
+    used_slugs = set()
 
     for article in articles:
-        base_slug = make_slug(article)
-        slug = base_slug
+        slug = build_slug(article)
         if slug in used_slugs:
-            slug = f"{base_slug}-{article.get('id', len(used_slugs))}"
+            slug = f"{slug}-{article.get('id', len(used_slugs))}"
         used_slugs.add(slug)
 
-        file_path = output_dir / f"{slug}.md"
-        content = format_article_markdown(article)
-        file_path.write_text(content, encoding="utf-8")
-        saved_paths.append(file_path)
+        path = output_dir / f"{slug}.md"
+        path.write_text(render_article(article), encoding="utf-8")
+        written.append(path)
 
-    return saved_paths
-
-
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Scrape OptiSigns Help Center articles and convert them to clean Markdown."
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=DEFAULT_LIMIT,
-        help="Number of articles to fetch (default: 50; use 0 to fetch all articles).",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        default=DEFAULT_OUTPUT_DIR,
-        help="Directory to write <slug>.md files (default: output).",
-    )
-    parser.add_argument(
-        "--locale",
-        type=str,
-        default=DEFAULT_LOCALE,
-        help="Zendesk Help Center locale (default: en-us).",
-    )
-    return parser.parse_args()
+    return written
 
 
 def main() -> None:
-    args = parse_args()
-    print(f"Fetching articles from support.optisigns.com (locale={args.locale}, limit={args.limit or 'all'})...")
+    parser = argparse.ArgumentParser(description="Scrape OptiSigns Help Center articles to Markdown.")
+    parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="Max articles to fetch (0 = all).")
+    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR, help="Output directory.")
+    parser.add_argument("--locale", default=DEFAULT_LOCALE, help="Help Center locale (default: en-us).")
+    args = parser.parse_args()
+
+    print(f"Fetching articles (locale={args.locale}, limit={args.limit or 'all'})...")
     articles = fetch_articles(limit=args.limit, locale=args.locale)
-    saved = save_articles(articles, args.output_dir)
-    print(f"Saved {len(saved)} Markdown articles to {args.output_dir.resolve()}")
+    written = write_articles(articles, args.output_dir)
+    print(f"Wrote {len(written)} articles to {args.output_dir.resolve()}")
 
 
 if __name__ == "__main__":
