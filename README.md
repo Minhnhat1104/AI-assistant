@@ -2,26 +2,26 @@
 
 Automated pipeline that scrapes [support.optisigns.com](https://support.optisigns.com) into normalized Markdown, syncs only new/updated articles to an OpenAI Vector Store via API, and runs daily via Docker.
 
-## Setup (Bash)
+## Run with Docker
+
+```bash
+# Runs once and exits 0 (accepts API_KEY or OPENAI_API_KEY)
+docker build -t optibot-sync .
+docker run --rm -e API_KEY="$OPENAI_API_KEY" optibot-sync main.py
+```
+
+## Setup & Run Locally (Bash / uv)
 
 ```bash
 cp .env.sample .env   # Set OPENAI_API_KEY (OPENAI_VECTOR_STORE_ID is optional)
 uv sync
-```
 
-## Run Locally & with Docker
-
-```bash
 # Full pipeline: scrape all articles + delta sync to Vector Store
 uv run main.py
 
 # Or run each step individually
 uv run scraper.py --limit 0
 uv run uploader.py
-
-# Docker (runs once and exits 0; accepts API_KEY or OPENAI_API_KEY)
-docker build -t optibot-sync .
-docker run --rm -e API_KEY="$OPENAI_API_KEY" optibot-sync main.py
 ```
 
 ## Chunking & Delta Sync Strategy
