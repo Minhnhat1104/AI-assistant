@@ -1,0 +1,19 @@
+Hello, I'm going to demo Part 1: AI-assiant
+
+1) Check current ChatBot storage is empty
+2) Run scraper and uploader through Docker container
+It take so much time to upload all 396 articles to Knowledge base at the first time...
+Just wait a moment...
+The last time I test, It take up to 7 minutes...
+The next time will be fast because most of files are skipped (In the daily job)
+Just wait...
+ 
+3) Check result and test with question: How do I add a YouTube video?
+Files are uploaded, but many items are still in progress!
+Vector database are created!
+The job finished!
+
+4) Check Daily job on Github CICD
+We can see the log when the action finished!
+
+Thank you for watching!
